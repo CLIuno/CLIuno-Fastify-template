@@ -1,6 +1,7 @@
 import 'reflect-metadata'
 import cors from '@fastify/cors'
 import multipart from '@fastify/multipart'
+import rateLimit from '@fastify/rate-limit'
 import fastifyStatic from '@fastify/static'
 import dotenv from 'dotenv'
 import Fastify from 'fastify'
@@ -25,6 +26,16 @@ async function main() {
 
     const app = Fastify({ logger: process.env.NODE_ENV !== 'test' })
     await app.register(cors, { origin: true })
+    // Per IP. Endpoints that check credentials set a lower limit (see auth.routes.ts).
+    await app.register(rateLimit, {
+        max: 1000,
+        timeWindow: '15 minutes',
+        errorResponseBuilder: (_request, context) => ({
+            statusCode: context.statusCode,
+            status: 'warning',
+            message: 'Too many requests, please try again later',
+        }),
+    })
     await app.register(multipart, { limits: { fileSize: MAX_UPLOAD_BYTES, files: 1 } })
     // Uploaded images are public and unversioned — no /api/v1 prefix.
     await app.register(fastifyStatic, { root: ensureUploadDir(), prefix: '/uploads/' })

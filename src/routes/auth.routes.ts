@@ -27,6 +27,9 @@ type RegisterBody = {
     password_confirmation?: string
 }
 
+// Slows down guessing of passwords, codes and reset tokens.
+const credentialLimit = { rateLimit: { max: 50, timeWindow: '15 minutes' } }
+
 export default async function authRoutes(app: FastifyInstance) {
     const users = () => db.getRepository(User)
 
@@ -79,7 +82,7 @@ export default async function authRoutes(app: FastifyInstance) {
         })
     })
 
-    app.post('/login', async (request, reply) => {
+    app.post('/login', { config: credentialLimit }, async (request, reply) => {
         const { usernameOrEmail, password } = (request.body ?? {}) as {
             usernameOrEmail?: string
             password?: string
@@ -191,7 +194,7 @@ export default async function authRoutes(app: FastifyInstance) {
         return reply.send({ status: 'success', message: 'Password changed successfully' })
     })
 
-    app.post('/forgot-password', async (request, reply) => {
+    app.post('/forgot-password', { config: credentialLimit }, async (request, reply) => {
         // Frontends send `email`; `usernameOrEmail` is kept for compatibility
         const body = (request.body ?? {}) as { email?: string; usernameOrEmail?: string }
         const login = body.email || body.usernameOrEmail
@@ -212,7 +215,7 @@ export default async function authRoutes(app: FastifyInstance) {
         })
     })
 
-    app.post('/reset-password', async (request, reply) => {
+    app.post('/reset-password', { config: credentialLimit }, async (request, reply) => {
         const { password, token } = (request.body ?? {}) as { password?: string; token?: string }
         const user = token ? await users().findOneBy({ reset_token: token }) : null
         if (!user) {
@@ -293,19 +296,23 @@ export default async function authRoutes(app: FastifyInstance) {
         return reply.send({ status: 'success', message: 'OTP verified successfully' })
     })
 
-    app.post('/otp/validate', { preHandler: authenticate }, async (request, reply) => {
-        const { otp, token } = (request.body ?? {}) as { otp?: string; token?: string }
-        const user = await users().findOneBy({ id: request.user.id })
-        if (!user?.otp_base32 || !user.is_otp_enabled) {
-            return reply
-                .status(400)
-                .send({ status: 'error', message: 'OTP is not enabled for this user' })
-        }
-        if (!verifyTotp(user.username, user.otp_base32, otp ?? token)) {
-            return reply.status(401).send({ status: 'error', message: 'Invalid OTP code' })
-        }
-        return reply.send({ status: 'success', message: 'Token is valid' })
-    })
+    app.post(
+        '/otp/validate',
+        { config: credentialLimit, preHandler: authenticate },
+        async (request, reply) => {
+            const { otp, token } = (request.body ?? {}) as { otp?: string; token?: string }
+            const user = await users().findOneBy({ id: request.user.id })
+            if (!user?.otp_base32 || !user.is_otp_enabled) {
+                return reply
+                    .status(400)
+                    .send({ status: 'error', message: 'OTP is not enabled for this user' })
+            }
+            if (!verifyTotp(user.username, user.otp_base32, otp ?? token)) {
+                return reply.status(401).send({ status: 'error', message: 'Invalid OTP code' })
+            }
+            return reply.send({ status: 'success', message: 'Token is valid' })
+        },
+    )
 
     app.post('/otp/disable', { preHandler: authenticate }, async (request, reply) => {
         await users().update(
