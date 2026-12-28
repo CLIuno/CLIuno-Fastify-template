@@ -37,7 +37,12 @@ export default async function authRoutes(app: FastifyInstance) {
         if (!username || !first_name || !last_name || !email || !password) {
             return reply.status(400).send({ status: 'warning', message: 'Missing required fields' })
         }
-        if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) {
+        // The length limit also keeps the pattern below fast on hostile input.
+        if (
+            typeof email !== 'string' ||
+            email.length > 254 ||
+            !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)
+        ) {
             return reply.status(400).send({ status: 'warning', message: 'Invalid email address' })
         }
         if (password.length < 8) {
