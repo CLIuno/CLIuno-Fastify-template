@@ -1,12 +1,24 @@
 import crypto from 'node:crypto'
+import dotenv from 'dotenv'
 import type { FastifyReply, FastifyRequest } from 'fastify'
 import jwt from 'jsonwebtoken'
 
 import { db, safeUser } from './db'
 import { BlacklistedToken, User } from './entities'
 
-const JWT_SECRET = process.env.JWT_SECRET_KEY || 'dev-jwt-secret-change-me'
-const REFRESH_SECRET = process.env.REFRESH_JWT_SECRET_KEY || 'dev-refresh-secret-change-me'
+// The secrets are read while this module loads, before app.ts gets to load .env.
+dotenv.config()
+
+function secret(name: string, devFallback: string): string {
+    const value = process.env[name]
+    if (value) return value
+    if (process.env.NODE_ENV === 'production')
+        throw new Error(`Set ${name} before starting in production`)
+    return devFallback
+}
+
+const JWT_SECRET = secret('JWT_SECRET_KEY', 'dev-jwt-secret-change-me')
+const REFRESH_SECRET = secret('REFRESH_JWT_SECRET_KEY', 'dev-refresh-secret-change-me')
 
 export type TokenPayload = { id: string; username: string; email: string }
 
